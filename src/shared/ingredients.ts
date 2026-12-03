@@ -57,9 +57,58 @@ function singularize(word: string): string {
   return word;
 }
 
-/** Normalizes an ingredient name to its canonical comparison key. */
+/** Words that measure an amount, stripped when someone types "2 lbs chicken" as a name. */
+const AMOUNT_WORDS =
+  'tsps?|teaspoons?|tbsps?|tbs|tablespoons?|cups?|c|g|grams?|kgs?|kilograms?|mg|ml|milliliters?|millilitres?|l|liters?|litres?|oz|ounces?|lbs?|pounds?|' +
+  'cloves?|cans?|slices?|pinch(?:es)?|bunch(?:es)?|pieces?|pcs?|gal|gallons?|qts?|quarts?|pts?|pints?|dozen|doz|bags?|box(?:es)?|jars?|bottles?|' +
+  'packs?|packages?|pkgs?|heads?|sticks?|loaf|loaves|cartons?|containers?|tubs?|blocks?|bars?|sprigs?|stalks?|fillets?|count|ct|x';
+const NUMBER = '(?:\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d*\\.?\\d+|[½⅓⅔¼¾⅛])';
+const LEADING_AMOUNT = new RegExp(`^(${NUMBER})(?:\\s*(${AMOUNT_WORDS})\\.?)?\\s+(?:of\\s+)?`, 'i');
+const TRAILING_AMOUNT = new RegExp(`\\s*[(\\[]?\\s*(?:[-–,:]|x|×)?\\s*(?<![a-wyz0-9])(${NUMBER})\\s*(?:(${AMOUNT_WORDS})\\.?)?\\s*[)\\]]?\\s*$`, 'i');
+
+/**
+ * Splits an amount someone typed into a name ("2 lbs chicken", "eggs (12)",
+ * "milk - 1 gallon") from the ingredient itself. When no amount is found, the
+ * name comes back unchanged with a null quantity. A bare "0"/"00" (as in
+ * "00 flour") is never treated as an amount.
+ */
+export function splitAmountFromName(raw: string): { name: string; quantity: number | null; unit: string } {
+  const text = raw.trim();
+  const toNumber = (s: string): number | null => {
+    const t = s.trim();
+    const glyphs: Record<string, number> = { '½': 0.5, '⅓': 1 / 3, '⅔': 2 / 3, '¼': 0.25, '¾': 0.75, '⅛': 0.125 };
+    if (glyphs[t] !== undefined) return glyphs[t];
+    const mixed = /^(\d+)\s+(\d+)\/(\d+)$/.exec(t);
+    if (mixed) return Number(mixed[3]) ? Number(mixed[1]) + Number(mixed[2]) / Number(mixed[3]) : null;
+    const frac = /^(\d+)\/(\d+)$/.exec(t);
+    if (frac) return Number(frac[2]) ? Number(frac[1]) / Number(frac[2]) : null;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  };
+  const lead = LEADING_AMOUNT.exec(text);
+  if (lead) {
+    const rest = text.slice(lead[0].length).trim();
+    const q = toNumber(lead[1]);
+    // Needs a real word after it, and a non-zero amount ("00 flour" stays as is).
+    if (q && /[a-z]/i.test(rest)) return { name: rest, quantity: Math.round(q * 10000) / 10000, unit: (lead[2] ?? '').replace(/^x$/i, '') };
+  }
+  const trail = TRAILING_AMOUNT.exec(text);
+  if (trail && trail.index > 0) {
+    const rest = text.slice(0, trail.index).replace(/[\s,:([–-]+$/, '').trim();
+    const q = toNumber(trail[1]);
+    if (q && /[a-z]/i.test(rest)) return { name: rest, quantity: Math.round(q * 10000) / 10000, unit: (trail[2] ?? '').replace(/^(x|count|ct)$/i, '') };
+  }
+  return { name: text, quantity: null, unit: '' };
+}
+
+/**
+ * Normalizes an ingredient name to its canonical comparison key. An amount
+ * typed into the name ("2 lbs chicken breast") is ignored, so it still
+ * matches "chicken breast" in a recipe.
+ */
 export function normalizeIngredientName(name: string): string {
-  const cleaned = name
+  const cleaned = splitAmountFromName(name)
+    .name
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
