@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { addDays, formatDay, toIsoDate } from '../../shared/dates';
-import { guessCategory, normalizeIngredientName } from '../../shared/ingredients';
+import { guessCategory, normalizeIngredientName, splitAmountFromName } from '../../shared/ingredients';
 import { collectMissingIngredients, matchRecipes, type RecipeMatch } from '../../shared/matching';
 import { describeIngredient, formatQuantity, parseQuantity } from '../../shared/quantity';
 import { DIFFICULTIES, type PantryInput, type PantryItem } from '../../shared/schema';
@@ -9,7 +9,7 @@ import { collectTags, totalMinutes } from '../../shared/search';
 import { groupByCategory } from '../../shared/shopping';
 import { api, ApiError, errorMessage } from '../api';
 import { capitalize, EmptyState, ErrorState, formatMinutes, Loading, Modal, PageHeader } from '../components/common';
-import { IconCart, IconCheck, IconEdit, IconPlus, IconTrash } from '../components/Icons';
+import { IconCart, IconCheck, IconClose, IconEdit, IconPlus, IconTrash } from '../components/Icons';
 import { useConfirm, useDocumentTitle, useLoader, useRecipes, useToast } from '../state';
 
 interface PantryFormState {
@@ -167,7 +167,14 @@ function Inventory({ items, setItems }: { items: PantryItem[]; setItems: (fn: (i
     if (showDetails && names.length > 1) return setError('Details apply to one item at a time — add one item, or hide the details.');
     const inputs: PantryInput[] = [];
     for (const name of names) {
-      const { input, error: err } = toInput(showDetails ? { ...form, name } : { ...emptyForm, name });
+      // "2 lbs chicken" becomes chicken with an amount, so it still matches recipes.
+      const typed = splitAmountFromName(name);
+      const base = showDetails ? form : emptyForm;
+      const withAmount =
+        typed.quantity !== null && !base.quantity.trim()
+          ? { ...base, name: typed.name, quantity: String(typed.quantity), unit: base.unit || typed.unit }
+          : { ...base, name };
+      const { input, error: err } = toInput(withAmount);
       if (!input) return setError(err ?? null);
       inputs.push(input);
     }
@@ -220,6 +227,26 @@ function Inventory({ items, setItems }: { items: PantryItem[]; setItems: (fn: (i
       },
       prefersReducedMotion() ? 0 : STRIKE_MS,
     );
+  };
+
+  // Several at once from the "Used something up?" search; one Undo restores them all.
+  const markUsed = async (list: PantryItem[]) => {
+    const done: PantryItem[] = [];
+    for (const item of list) {
+      const updated = await setUsed(item, true);
+      if (updated) done.push(updated);
+    }
+    if (done.length === 0) return false;
+    const label = done.length === 1 ? done[0].name : `${done.length} items`;
+    toast(`Finished ${label}.`, 'info', {
+      label: 'Undo',
+      onClick: () => {
+        void (async () => {
+          for (const item of done) await setUsed(item, false);
+        })();
+      },
+    });
+    return done.length === list.length;
   };
 
   const saveEdit = async (e: React.FormEvent) => {
@@ -314,6 +341,8 @@ function Inventory({ items, setItems }: { items: PantryItem[]; setItems: (fn: (i
           </p>
         )}
       </form>
+
+      {active.length > 0 && <UsedUpSearch items={active} onMarkUsed={markUsed} />}
 
       {active.length === 0 ? (
         <EmptyState title={finished.length ? 'Everything’s finished' : 'Your pantry list is empty'}>
@@ -503,7 +532,7 @@ function WhatCanICook({ pantry }: { pantry: PantryItem[] }) {
         </div>
         <p className="hint">
           Matching compares ingredient names exactly (ignoring case, plurals and a few common synonyms like scallion → green onion). “Salt” doesn’t match
-          “garlic salt”, and quantities are only compared when units are the same.
+          “garlic salt”. Amounts are ignored: if it’s in your pantry, it counts as having it.
         </p>
       </section>
 
@@ -587,7 +616,7 @@ function WhatCanICook({ pantry }: { pantry: PantryItem[] }) {
           })}
         </ul>
       )}
-      <p className="muted small">Nothing is deducted from your pantry automatically — use “Mark used” in the Inventory when you finish something.</p>
+      <p className="muted small">Nothing is deducted from your pantry automatically — strike items off (or use “Used something up?”) in the Inventory when you finish them.</p>
     </>
   );
 }
@@ -686,5 +715,157 @@ function MissingIngredients({ pantry, setPantry }: { pantry: PantryItem[]; setPa
         })}
       </ul>
     </>
+  );
+}
+
+
+/** Case-insensitive suggestion ranking: names that start with the text, then words that do, then anywhere. */
+function suggestItems(items: PantryItem[], query: string, exclude: Set<string>): PantryItem[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const rank = (name: string) => {
+    const n = name.toLowerCase();
+    if (n.startsWith(q)) return 0;
+    if (n.split(/[\s-]+/).some((w) => w.startsWith(q))) return 1;
+    return n.includes(q) ? 2 : -1;
+  };
+  return items
+    .filter((i) => !exclude.has(i.id))
+    .map((item) => ({ item, r: rank(item.name) }))
+    .filter((x) => x.r >= 0)
+    .sort((a, b) => a.r - b.r || a.item.name.localeCompare(b.item.name))
+    .slice(0, 8)
+    .map((x) => x.item);
+}
+
+/**
+ * "Used something up?": type a few letters, pick from the suggestions (click,
+ * or arrow keys + Enter), keep going to pick several, then mark them all
+ * finished at once.
+ */
+function UsedUpSearch({ items, onMarkUsed }: { items: PantryItem[]; onMarkUsed: (list: PantryItem[]) => Promise<boolean> }) {
+  const [query, setQuery] = useState('');
+  const [picked, setPicked] = useState<PantryItem[]>([]);
+  const [highlight, setHighlight] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const listId = useId();
+
+  // Drop picks that were struck off (or removed) some other way.
+  const stillActive = picked.filter((p) => items.some((i) => i.id === p.id));
+  const pickedIds = new Set(stillActive.map((p) => p.id));
+  const suggestions = suggestItems(items, query, pickedIds);
+  const showList = open && query.trim() !== '';
+  const active = Math.min(highlight, Math.max(suggestions.length - 1, 0));
+
+  const pick = (item: PantryItem) => {
+    setPicked([...stillActive, item]);
+    setQuery('');
+    setHighlight(0);
+    inputRef.current?.focus();
+  };
+  const unpick = (id: string) => setPicked(stillActive.filter((p) => p.id !== id));
+
+  const submit = async () => {
+    if (stillActive.length === 0 || busy) return;
+    setBusy(true);
+    const ok = await onMarkUsed(stillActive);
+    setBusy(false);
+    if (ok) setPicked([]);
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setOpen(true);
+      setHighlight((h) => Math.min(h + 1, suggestions.length - 1));
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlight((h) => Math.max(h - 1, 0));
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (showList && suggestions[active]) pick(suggestions[active]);
+      else if (!query.trim()) void submit();
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+    } else if (e.key === 'Backspace' && !query && stillActive.length) {
+      setPicked(stillActive.slice(0, -1));
+    }
+  };
+
+  return (
+    <section className="card used-up" aria-labelledby="used-up-title">
+      <h2 id="used-up-title" className="section-title small-title">
+        Used something up?
+      </h2>
+      <div className="used-up-row">
+        <div className="used-up-box" onClick={() => inputRef.current?.focus()}>
+          {stillActive.map((p) => (
+            <span key={p.id} className="used-chip">
+              {p.name}
+              <button
+                type="button"
+                className="used-chip-x"
+                aria-label={`Don’t mark ${p.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  unpick(p.id);
+                }}
+              >
+                <IconClose size={12} />
+              </button>
+            </span>
+          ))}
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setHighlight(0);
+              setOpen(true);
+            }}
+            onFocus={() => setOpen(true)}
+            onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+            onKeyDown={onKeyDown}
+            placeholder={stillActive.length ? 'Add another…' : 'Start typing, e.g. “egg”…'}
+            role="combobox"
+            aria-label="Search your pantry for something you used up"
+            aria-expanded={showList}
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={showList && suggestions[active] ? `${listId}-${suggestions[active].id}` : undefined}
+            autoComplete="off"
+          />
+        </div>
+        <button type="button" className="btn btn-primary" disabled={stillActive.length === 0 || busy} onClick={() => void submit()}>
+          <IconCheck size={18} /> {stillActive.length > 1 ? `Mark ${stillActive.length} used` : 'Mark used'}
+        </button>
+      </div>
+      {showList && (
+        <ul className="used-up-suggestions" id={listId} role="listbox" aria-label="Matching pantry items">
+          {suggestions.length === 0 ? (
+            <li className="muted small used-up-none">Nothing in your pantry matches “{query.trim()}”.</li>
+          ) : (
+            suggestions.map((item, i) => (
+              <li
+                key={item.id}
+                id={`${listId}-${item.id}`}
+                role="option"
+                aria-selected={i === active}
+                className={`used-up-option ${i === active ? 'is-active' : ''}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setHighlight(i)}
+                onClick={() => pick(item)}
+              >
+                <span>{item.name}</span>
+                <span className="muted small">{item.category}</span>
+              </li>
+            ))
+          )}
+        </ul>
+      )}
+      <p className="hint">Pick as many as you like, then mark them all finished at once. Enter picks the highlighted item; Enter on an empty box marks them used.</p>
+    </section>
   );
 }

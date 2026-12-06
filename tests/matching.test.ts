@@ -1,11 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { guessCategory, normalizeIngredientName, normalizeUnit, unitsCompatible } from '../src/shared/ingredients';
+import { guessCategory, normalizeIngredientName, normalizeUnit, splitAmountFromName, unitsCompatible } from '../src/shared/ingredients';
 import { collectMissingIngredients, matchRecipe, matchRecipes, indexPantry } from '../src/shared/matching';
 import { ing, pantryItem, recipe } from './helpers';
 
 const opts = { countOptional: false, assumeStaples: true, today: '2026-06-01' };
 
+describe('splitAmountFromName', () => {
+  it('pulls a typed amount out of the name', () => {
+    expect(splitAmountFromName('2 lbs chicken breast')).toEqual({ name: 'chicken breast', quantity: 2, unit: 'lbs' });
+    expect(splitAmountFromName('500g ground beef')).toEqual({ name: 'ground beef', quantity: 500, unit: 'g' });
+    expect(splitAmountFromName('eggs (12)')).toEqual({ name: 'eggs', quantity: 12, unit: '' });
+    expect(splitAmountFromName('milk - 1 gallon')).toEqual({ name: 'milk', quantity: 1, unit: 'gallon' });
+    expect(splitAmountFromName('1 1/2 cups of flour')).toEqual({ name: 'flour', quantity: 1.5, unit: 'cups' });
+  });
+  it('leaves names that only look like amounts alone', () => {
+    for (const name of ['00 flour', '7up', 'vitamin b12', 'eggs']) expect(splitAmountFromName(name)).toEqual({ name, quantity: null, unit: '' });
+  });
+});
+
 describe('normalizeIngredientName', () => {
+  it('ignores an amount in the name', () => {
+    expect(normalizeIngredientName('2 lbs Chicken Breasts')).toBe('chicken breast');
+    expect(normalizeIngredientName('eggs x12')).toBe('egg');
+  });
   it('ignores case, whitespace and punctuation', () => {
     expect(normalizeIngredientName('  Olive   OIL! ')).toBe('olive oil');
   });
@@ -97,7 +114,7 @@ describe('matchRecipe', () => {
     expect(m.missingCount).toBe(1);
   });
 
-  it('warns about expired items and insufficient same-unit quantities', () => {
+  it('warns about expired items, and never lets an amount make something missing', () => {
     const m = matchRecipe(
       r,
       indexPantry([pantryItem('eggs', { expiresOn: '2026-05-01' }), pantryItem('flour', { quantity: 0.5, unit: 'cups' })]),
@@ -105,7 +122,14 @@ describe('matchRecipe', () => {
     );
     const [eggs, flour] = m.items;
     expect(eggs.status === 'have' && eggs.warnings).toEqual(['expired 2026-05-01']);
-    expect(flour.status === 'have' && flour.warnings).toEqual(['you may not have enough']);
+    expect(flour.status === 'have' && flour.warnings).toEqual([]);
+    expect(m.verdict).toBe('ready');
+  });
+
+  it('matches pantry items with an amount typed into the name', () => {
+    const m = matchRecipe(r, indexPantry([pantryItem('12 eggs'), pantryItem('flour - 2 lbs')]), opts);
+    expect(m.verdict).toBe('ready');
+    expect(m.items.map((i) => i.status)).toEqual(['have', 'have', 'assumed-staple', 'optional-missing']);
   });
 
   it('marks three or more missing as not yet', () => {

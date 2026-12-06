@@ -1654,6 +1654,103 @@ details summary {
   min-height: 48px;
   font-size: 1.02rem;
 }
+/* "Used something up?" — a pick-several search over the pantry. */
+.used-up {
+  position: relative;
+  margin-top: 14px;
+}
+.used-up-row {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+.used-up-box {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  cursor: text;
+}
+.used-up-box:focus-within {
+  border-color: var(--accent);
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.used-up-box input {
+  flex: 1;
+  min-width: 140px;
+  border: 0;
+  background: transparent;
+  color: var(--prose);
+  font: inherit;
+  font-size: 1.02rem;
+  padding: 6px 2px;
+  outline: none;
+  box-shadow: none;
+}
+.used-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 999px;
+  background: var(--accent-dim);
+  border: 1px solid var(--accent);
+  color: var(--prose);
+  font-size: 0.92rem;
+}
+.used-chip-x {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--subtle);
+  cursor: pointer;
+}
+.used-chip-x:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.used-up-suggestions {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--lift);
+  box-shadow: var(--shadow);
+  max-height: 320px;
+  overflow-y: auto;
+}
+.used-up-option {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.used-up-option.is-active {
+  background: var(--accent-dim);
+}
+.used-up-none {
+  padding: 10px 12px;
+}
+@media (max-width: 560px) {
+  .used-up-row {
+    flex-direction: column;
+  }
+}
 .inline-link {
   padding: 0 2px;
   min-height: 0;
