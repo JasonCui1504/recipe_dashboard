@@ -108,6 +108,7 @@ export function createApp(options: AppOptions): App {
   const db = openDatabase(join(options.dataDir, 'cookbook.db'));
   const store = new Store(db);
   store.seedOnFirstRun();
+  store.tidyShopping();
 
   const routes: Array<{ method: string; pattern: RegExp; keys: string[]; handler: Handler }> = [];
   const route = (method: string, path: string, handler: Handler) => {
@@ -293,7 +294,9 @@ export function createApp(options: AppOptions): App {
     if (!strategy.success) throw new AppError(400, 'Unknown conflict strategy.');
     const backup = parseBackup(b.backup);
     requireConfirm(b.confirm, 'importing a backup');
-    return store.importBackup(backup, strategy.data);
+    const result = store.importBackup(backup, strategy.data);
+    store.tidyShopping();
+    return result;
   });
 
   // Images

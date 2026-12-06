@@ -115,10 +115,10 @@ describe('HTTP API', () => {
     const added = await call('POST', '/api/shopping/from-meals', { from: '2026-10-12', to: '2026-10-18', skipStaples: true });
     expect(added.json).toMatchObject({ meals: 2 });
     const list = (await call('GET', '/api/shopping')).json;
-    const pasta = list.find((i) => i.name === 'pasta');
+    const pasta = list.find((i) => i.name === 'Pasta');
     expect(pasta).toMatchObject({ quantity: null, unit: '' }); // ingredients only, no amounts
-    expect(list.filter((i) => i.name === 'pasta')).toHaveLength(1);
-    expect(list.some((i) => i.name === 'salt')).toBe(false);
+    expect(list.filter((i) => i.name === 'Pasta')).toHaveLength(1);
+    expect(list.some((i) => i.name === 'Salt')).toBe(false);
   });
 
   it('exports and validates backups', async () => {

@@ -180,16 +180,16 @@ describe('shopping list', () => {
     expect(summary).toEqual({ added: 1, merged: 1, skipped: 0 });
     const list = store.listShopping();
     const flour = list.find((i) => i.name === 'Flour')!;
-    expect(flour).toMatchObject({ quantity: 1, unit: 'cups' }); // your amount is kept, the recipe's isn't added
+    expect(flour).toMatchObject({ quantity: 1, unit: 'cup' }); // your amount is kept (unit tidied), the recipe's isn't added
     expect(flour.sources.map((s) => s.kind)).toEqual(['manual', 'recipe']);
-    expect(list.find((i) => i.name === 'eggs')).toMatchObject({ quantity: null, unit: '' });
-    expect(list.some((i) => i.name === 'salt')).toBe(false); // staple skipped
+    expect(list.find((i) => i.name === 'Eggs')).toMatchObject({ quantity: null, unit: '' });
+    expect(list.some((i) => i.name === 'Salt')).toBe(false); // staple skipped
   });
 
   it('can add only specific ingredients (e.g. missing ones)', () => {
     const r = store.createRecipe(recipeInput());
     store.addRecipeToShopping(r.id, undefined, false, [1]);
-    expect(store.listShopping().map((i) => i.name)).toEqual(['eggs']);
+    expect(store.listShopping().map((i) => i.name)).toEqual(['Eggs']);
   });
 
   it('adds planned meals once, keeping manual items', () => {
@@ -202,7 +202,7 @@ describe('shopping list', () => {
     expect(second).toMatchObject({ meals: 1, added: 0, merged: 0, skipped: 3 });
     const names = store.listShopping().map((i) => i.name);
     expect(names).toContain('Coffee');
-    expect(store.listShopping().find((i) => i.name === 'flour')).toMatchObject({ quantity: null, unit: '' });
+    expect(store.listShopping().find((i) => i.name === 'Flour')).toMatchObject({ quantity: null, unit: '' });
   });
 
   it('adds only the ingredients ticked in the grocery-plan review', () => {
@@ -210,7 +210,7 @@ describe('shopping list', () => {
     store.addMeal({ date: '2026-10-20', slot: 'dinner', recipeId: r.id, servings: 2, note: '' });
     const res = store.addMealsToShopping('2026-10-19', '2026-10-25', false, ['egg']);
     expect(res).toMatchObject({ meals: 1, added: 1 });
-    expect(store.listShopping().map((i) => i.name)).toEqual(['eggs']);
+    expect(store.listShopping().map((i) => i.name)).toEqual(['Eggs']);
     // Ticking more later adds just the new ones.
     expect(store.addMealsToShopping('2026-10-19', '2026-10-25', false, ['egg', 'flour'])).toMatchObject({ added: 1, skipped: 1 });
   });
@@ -227,6 +227,30 @@ describe('shopping list', () => {
   });
 });
 
+describe('shopping list style', () => {
+  it('saves every item capitalized with a tidy amount', () => {
+    store.addManualShopping({ name: 'ground beef', quantity: 32, unit: 'ounces', category: '' });
+    expect(store.listShopping()[0]).toMatchObject({ name: 'Ground beef', quantity: 2, unit: 'lb' });
+    const [beef] = store.listShopping();
+    store.updateShoppingItem(beef.id, { ...beef, name: 'LEAN GROUND BEEF', quantity: 1500, unit: 'grams' });
+    expect(store.listShopping()[0]).toMatchObject({ name: 'Lean ground beef', quantity: 1.5, unit: 'kg' });
+  });
+
+  it('tidies items saved before, once, without touching anything else', () => {
+    const now = new Date().toISOString();
+    const raw = (name: string, quantity: number | null, unit: string) =>
+      JSON.stringify({ name, quantity, unit, category: '', checked: false, store: '', sources: [] });
+    db.prepare('INSERT INTO shopping_items (id, data, created_at, updated_at) VALUES (?, ?, ?, ?)').run('a', raw('milk', 4, 'qt'), now, now);
+    db.prepare('INSERT INTO shopping_items (id, data, created_at, updated_at) VALUES (?, ?, ?, ?)').run('b', raw('Eggs', 12, ''), now, now);
+    expect(store.tidyShopping()).toBe(1);
+    expect(store.listShopping().map((i) => [i.name, i.quantity, i.unit])).toEqual([
+      ['Milk', 1, 'gallon'],
+      ['Eggs', 12, ''],
+    ]);
+    expect(store.tidyShopping()).toBe(0);
+  });
+});
+
 describe('stores and per-store shopping lists', () => {
   it('creates, renames and refuses duplicate store names', () => {
     const tj = store.createStore({ name: "Trader Joe's" });
@@ -240,7 +264,7 @@ describe('stores and per-store shopping lists', () => {
     const costco = store.createStore({ name: 'Costco' });
     store.addManualShopping({ name: 'eggs', quantity: 12, unit: '', category: '', store: costco.id });
     store.addManualShopping({ name: 'eggs', quantity: 6, unit: '', category: '', store: '' });
-    const eggs = store.listShopping().filter((i) => i.name === 'eggs');
+    const eggs = store.listShopping().filter((i) => i.name === 'Eggs');
     expect(eggs.map((i) => [i.store, i.quantity])).toEqual([
       [costco.id, 12],
       ['', 6],
@@ -258,11 +282,11 @@ describe('stores and per-store shopping lists', () => {
     store.deleteShoppingItem(flour.id);
     store.addRecipeToShopping(r.id);
     const list = store.listShopping();
-    expect(list.find((i) => i.name === 'flour')!.store).toBe(tj.id);
-    expect(list.find((i) => i.name === 'eggs')!.store).toBe('');
+    expect(list.find((i) => i.name === 'Flour')!.store).toBe(tj.id);
+    expect(list.find((i) => i.name === 'Eggs')!.store).toBe('');
     // "Where I usually buy it" (null) also uses the memory.
     store.addManualShopping({ name: 'FLOUR', quantity: 1, unit: 'cup', category: '', store: null });
-    expect(store.listShopping().filter((i) => i.name === 'flour')).toMatchObject([{ quantity: 1, unit: 'cup', store: tj.id }]); // same line, same store
+    expect(store.listShopping().filter((i) => i.name === 'Flour')).toMatchObject([{ quantity: 1, unit: 'cup', store: tj.id }]); // same line, same store
   });
 
   it('ignores unknown store ids', () => {

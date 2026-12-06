@@ -1,7 +1,7 @@
 import { guessCategory, normalizeIngredientName, normalizeUnit } from './ingredients';
 import { formatQuantity, round } from './quantity';
 import type { PantryItem, ShoppingItem, ShoppingSource } from './schema';
-import { addQuantities, canCombineUnits } from './units';
+import { addQuantities, canCombineUnits, convertibleUnit } from './units';
 
 export interface ShoppingAddition {
   name: string;
@@ -145,4 +145,62 @@ export function shoppingListEmail(
 /** A mailto: link. Spaces are %20, not "+", which mail apps show literally. */
 export function mailtoHref(to: string, subject: string, body: string): string {
   return `mailto:${encodeURIComponent(to.trim()).replace(/%40/g, '@')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+// ---------------------------------------------------------------------------
+// Tidying entries: one style for every item on the list
+// ---------------------------------------------------------------------------
+
+/**
+ * First letter capitalized ("olive oil" → "Olive oil"). The rest is kept as
+ * typed so brand names survive ("Trader Joe's", "McCormick"), except a name
+ * typed in capitals, which becomes sentence case ("LEMONS" → "Lemons").
+ * A name starting with a number or symbol is left alone ("2% milk").
+ */
+export function capitalizeName(name: string): string {
+  let s = name.trim().replace(/\s+/g, ' ');
+  const letters = s.replace(/[^a-zA-Z]/g, '');
+  if (letters.length > 4 && letters === letters.toUpperCase()) s = s.toLowerCase();
+  // Only when it starts with a letter: "2% milk" stays as it is.
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Close to a kitchen fraction (eighths) or, for metric, any value. */
+const niceEighths = (n: number) => Math.abs(n * 8 - Math.round(n * 8)) < 0.02;
+
+/** Step up to the next unit once the amount reaches it: 16 oz → 1 lb, 3 tsp → 1 tbsp. */
+/** `min`: smallest amount worth writing in the bigger unit (1/4 cup reads better than 4 tbsp). */
+const STEP_UP: Record<string, { to: string; per: number; min: number; nice: (n: number) => boolean }> = {
+  oz: { to: 'lb', per: 16, min: 1, nice: niceEighths },
+  g: { to: 'kg', per: 1000, min: 1, nice: () => true },
+  ml: { to: 'l', per: 1000, min: 1, nice: () => true },
+  tsp: { to: 'tbsp', per: 3, min: 1, nice: niceEighths },
+  tbsp: { to: 'cup', per: 16, min: 0.25, nice: niceEighths },
+  quart: { to: 'gallon', per: 4, min: 1, nice: niceEighths },
+};
+
+/**
+ * One spelling per unit ("lbs", "pounds" → "lb"; "Tablespoons" → "tbsp") and,
+ * when the amount reads better in a bigger unit of the same kind, converts it:
+ * 24 oz → 1 1/2 lb, 6 tsp → 2 tbsp, 8 tbsp → 1/2 cup, 1500 g → 1.5 kg.
+ * Only steps up when the result is a clean amount, never mixes weight and volume.
+ */
+export function tidyAmount(quantity: number | null, unit: string): { quantity: number | null; unit: string } {
+  let u: string = unit.trim() ? (convertibleUnit(unit) ?? normalizeUnit(unit)) : '';
+  if (quantity === null || !(quantity > 0)) return { quantity, unit: u };
+  let q: number = quantity;
+  for (let guard = 0; guard < 4; guard++) {
+    const step = STEP_UP[u];
+    if (!step) break;
+    const next: number = q / step.per;
+    if (next < step.min || !step.nice(next)) break;
+    q = next;
+    u = step.to;
+  }
+  return { quantity: round(q, 3), unit: u };
+}
+
+/** Applies the house style to a shopping entry's name and amount. */
+export function tidyShoppingEntry<T extends { name: string; quantity: number | null; unit: string }>(item: T): T {
+  return { ...item, name: capitalizeName(item.name), ...tidyAmount(item.quantity, item.unit) };
 }

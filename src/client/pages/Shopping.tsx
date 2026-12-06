@@ -393,15 +393,18 @@ export function Shopping() {
   );
 
   // "All" groups by store (then aisle order); a single store's list groups by aisle.
-  const openGroups: Array<[string, ShoppingItem[]]> =
+  const groupsOf = (list: ShoppingItem[]): Array<[string, ShoppingItem[]]> =>
     tab === '' && stores.length > 0
       ? [...stores.map((s) => s.id), '']
           .map((id): [string, ShoppingItem[]] => [
             id ? storeName(id) : 'Any store',
-            open.filter((i) => (id ? i.store === id : !knownStore(i.store))).sort((a, b) => categoryRank(a.category) - categoryRank(b.category)),
+            list.filter((i) => (id ? i.store === id : !knownStore(i.store))).sort((a, b) => categoryRank(a.category) - categoryRank(b.category)),
           ])
           .filter(([, g]) => g.length > 0)
-      : groupByCategory(open);
+      : groupByCategory(list);
+  const openGroups = groupsOf(open); // for the email: only what's still to buy
+  // Checked-off items stay where they are (struck through), so nothing jumps around while you shop.
+  const listGroups = groupsOf(shown);
 
   const title = tabStore ? tabStore.name : tab === ANY_TAB ? 'Any store' : 'Shopping List';
 
@@ -513,33 +516,37 @@ export function Shopping() {
       ) : (
         <>
           {open.length === 0 && <p className="muted">Everything is checked off. Nice work!</p>}
-          {openGroups.map(([group, groupItems]) => (
-            <section key={group} className="section" aria-label={group}>
-              <h2 className="group-title">
-                {group} <span className="muted">({groupItems.length})</span>
-              </h2>
-              <ul className="item-list">{groupItems.map(row)}</ul>
-            </section>
-          ))}
           {done.length > 0 && (
-            <section className="section" aria-labelledby="done-title">
-              <div className="section-head">
-                <h2 id="done-title" className="group-title">
-                  In the basket ({done.length})
-                </h2>
-                <button type="button" className="btn btn-ghost btn-danger-text small no-print" onClick={clearDone}>
-                  Clear completed
-                </button>
-              </div>
-              <ul className="item-list">{done.map(row)}</ul>
-            </section>
+            <div className="section-head no-print">
+              <p className="muted small">
+                {done.length} checked off · they stay on the list until you clear them
+              </p>
+              <button type="button" className="btn btn-ghost btn-danger-text small" onClick={clearDone}>
+                Clear completed
+              </button>
+            </div>
           )}
+          {listGroups.map(([group, groupItems]) => {
+            const left = groupItems.filter((i) => !i.checked).length;
+            return (
+              <section key={group} className="section" aria-label={group}>
+                <h2 className="group-title">
+                  {group}{' '}
+                  <span className="muted">
+                    ({left}
+                    {left !== groupItems.length ? ` of ${groupItems.length} left` : ''})
+                  </span>
+                </h2>
+                <ul className="item-list">{groupItems.map(row)}</ul>
+              </section>
+            );
+          })}
           <label className="check-inline no-print">
             <input type="checkbox" checked={toPantry} onChange={(e) => setToPantry(e.target.checked)} /> Add items to my pantry when I check them off
           </label>
           <p className="muted small no-print">
             Ingredients from recipes and meal plans are added by name only, without amounts, and join an item with the same name already on the list.
-            Amounts you type combine when the units are compatible (“1 cup + 2 tbsp”). When you move an item to a store, ingredients from recipes and
+            Amounts you type combine when the units are compatible (“1 cup + 2 tbsp”), and are written in the clearest unit (24 oz → 1 1/2 lb). When you move an item to a store, ingredients from recipes and
             meal plans go to that store next time.
           </p>
         </>
