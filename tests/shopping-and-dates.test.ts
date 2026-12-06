@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addDays, formatWeekRange, isValidIsoDate, startOfWeek, weekDays } from '../src/shared/dates';
 import { parseIngredientLine } from '../src/shared/parse';
 import type { ShoppingItem, ShoppingSource } from '../src/shared/schema';
-import { groupByCategory, mailtoHref, planPantryRestock, planShoppingAddition, shoppingListEmail } from '../src/shared/shopping';
+import { capitalizeName, groupByCategory, mailtoHref, planPantryRestock, planShoppingAddition, shoppingListEmail, tidyAmount } from '../src/shared/shopping';
 import { pantryItem } from './helpers';
 
 const manual: ShoppingSource = { kind: 'manual', recipeId: null, mealId: null, label: 'Added by you' };
@@ -136,5 +136,31 @@ describe('shoppingListEmail', () => {
 describe('mailtoHref', () => {
   it('encodes spaces as %20 and keeps the address readable', () => {
     expect(mailtoHref(' me@example.com ', 'A & B', 'x y\nz')).toBe('mailto:me@example.com?subject=A%20%26%20B&body=x%20y%0Az');
+  });
+});
+
+describe('tidying shopping entries', () => {
+  it('capitalizes the first letter and keeps brand names', () => {
+    expect(capitalizeName('olive oil')).toBe('Olive oil');
+    expect(capitalizeName('  eggs  ')).toBe('Eggs');
+    expect(capitalizeName('LEMONS')).toBe('Lemons');
+    expect(capitalizeName('BBQ sauce')).toBe('BBQ sauce');
+    expect(capitalizeName("trader Joe's bagel seasoning")).toBe("Trader Joe's bagel seasoning");
+    expect(capitalizeName('McCormick paprika')).toBe('McCormick paprika');
+    expect(capitalizeName('2% milk')).toBe('2% milk');
+  });
+
+  it('spells units one way and steps up to a bigger unit when the amount is clean', () => {
+    expect(tidyAmount(2, 'lbs')).toEqual({ quantity: 2, unit: 'lb' });
+    expect(tidyAmount(null, 'Cups')).toEqual({ quantity: null, unit: 'cup' });
+    expect(tidyAmount(24, 'oz')).toEqual({ quantity: 1.5, unit: 'lb' });
+    expect(tidyAmount(17, 'oz')).toEqual({ quantity: 17, unit: 'oz' }); // 1.0625 lb isn't cleaner
+    expect(tidyAmount(6, 'teaspoons')).toEqual({ quantity: 2, unit: 'tbsp' });
+    expect(tidyAmount(8, 'tbsp')).toEqual({ quantity: 0.5, unit: 'cup' });
+    expect(tidyAmount(48, 'tsp')).toEqual({ quantity: 1, unit: 'cup' });
+    expect(tidyAmount(1500, 'grams')).toEqual({ quantity: 1.5, unit: 'kg' });
+    expect(tidyAmount(8, 'qt')).toEqual({ quantity: 2, unit: 'gallon' });
+    expect(tidyAmount(3, 'cloves')).toEqual({ quantity: 3, unit: 'clove' });
+    expect(tidyAmount(2, '')).toEqual({ quantity: 2, unit: '' });
   });
 });

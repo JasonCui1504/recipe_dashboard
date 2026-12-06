@@ -77,8 +77,8 @@ describe('send to Costs', () => {
     expect((sent[0].init.headers as Record<string, string>).authorization).toBe('Bearer secret-token-1234567');
     const body = JSON.parse(String(sent[0].init.body)) as { items: Array<Record<string, unknown>> };
     expect(body.items).toEqual([
-      expect.objectContaining({ name: 'lemons', quantity: 3, store: 'Trader Joe’s', checked: false }),
-      expect.objectContaining({ id: expect.any(String), name: 'milk', quantity: null, store: '', checked: false }),
+      expect.objectContaining({ name: 'Lemons', quantity: 3, store: 'Trader Joe’s', checked: false }),
+      expect.objectContaining({ id: expect.any(String), name: 'Milk', quantity: null, store: '', checked: false }),
     ]);
     const status = await call('GET', '/api/settings/costs');
     expect(status.json.last).toMatchObject({ ok: true, count: 2 });
@@ -142,7 +142,7 @@ describe('ticks from Costs', () => {
   const add = async (name: string): Promise<Item> => {
     await call('POST', '/api/shopping', { name, quantity: null, unit: '', category: '', store: '' });
     const items = (await call('GET', '/api/shopping')).json as unknown as Item[];
-    return items.find((i) => i.name === name)!;
+    return items.find((i) => i.name.toLowerCase() === name.toLowerCase())!;
   };
   const shopping = async () => (await call('GET', '/api/shopping')).json as unknown as Item[];
   const pantry = async () => (await call('GET', '/api/pantry')).json as unknown as Array<{ id: string; name: string; usedUp: boolean }>;
@@ -157,16 +157,16 @@ describe('ticks from Costs', () => {
     ];
     const r = await call('POST', '/api/costs/pull', { toPantry: true });
     expect(r.status).toBe(200);
-    expect(r.json).toEqual({ checked: ['lemons'], unchecked: [] });
+    expect(r.json).toEqual({ checked: ['Lemons'], unchecked: [] });
     expect(sent.at(-1)?.init.method).toBe('GET');
     expect((sent.at(-1)?.init.headers as Record<string, string>).authorization).toBe('Bearer secret-token-1234567');
     const items = await shopping();
     expect(items.find((i) => i.id === lemons.id)?.checked).toBe(true);
     expect(items.find((i) => i.id === milk.id)?.checked).toBe(false);
-    expect((await pantry()).map((p) => p.name)).toContain('lemons');
+    expect((await pantry()).map((p) => p.name)).toContain('Lemons');
     // Pulling again changes nothing.
     expect((await call('POST', '/api/costs/pull', { toPantry: true })).json).toEqual({ checked: [], unchecked: [] });
-    expect((await pantry()).filter((p) => p.name === 'lemons')).toHaveLength(1);
+    expect((await pantry()).filter((p) => p.name === 'Lemons')).toHaveLength(1);
   });
 
   it('unticking on Costs undoes only what a tick from Costs did', async () => {
@@ -182,11 +182,11 @@ describe('ticks from Costs', () => {
       { id: eggs.id, checked: false },
     ];
     const r = await call('POST', '/api/costs/pull', { toPantry: true });
-    expect(r.json).toEqual({ checked: [], unchecked: ['lemons'] });
+    expect(r.json).toEqual({ checked: [], unchecked: ['Lemons'] });
     const items = await shopping();
     expect(items.find((i) => i.id === lemons.id)?.checked).toBe(false);
     expect(items.find((i) => i.id === eggs.id)?.checked).toBe(true);
-    expect((await pantry()).map((p) => p.name)).not.toContain('lemons');
+    expect((await pantry()).map((p) => p.name)).not.toContain('Lemons');
   });
 
   it('restocks a finished pantry item, and puts it back on Finished when unticked', async () => {

@@ -86,7 +86,7 @@ export function Layout() {
         <Outlet />
       </main>
       <footer className="site-footer">
-        <p>Your recipes are stored on this computer. Nothing is sent anywhere.</p>
+        <p>Your recipes are stored on this computer. Only your shopping list leaves it, and only if you set up Send to Costs.</p>
       </footer>
     </div>
   );

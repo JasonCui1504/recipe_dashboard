@@ -37,7 +37,7 @@ import {
   type Store as GroceryStore,
 } from '../shared/schema';
 import { guessCategory, normalizeIngredientName } from '../shared/ingredients';
-import { planPantryRestock, planShoppingAddition, type ShoppingAddition } from '../shared/shopping';
+import { planPantryRestock, planShoppingAddition, tidyShoppingEntry, type ShoppingAddition } from '../shared/shopping';
 import { transaction } from './db';
 import { AppError, notFound, parseOrThrow } from './errors';
 import { SEED_RECIPES } from './seed';
@@ -321,13 +321,32 @@ export class Store {
     return this.shoppingFromRow(row);
   }
 
+  /** Every write goes through here, so every item gets the same style (see tidyShoppingEntry). */
   private writeShopping(item: ShoppingItem, insert: boolean): void {
-    const { id, createdAt, updatedAt, ...data } = item;
+    const { id, createdAt, updatedAt, ...data } = tidyShoppingEntry(item);
     if (insert) {
       this.db.prepare('INSERT INTO shopping_items (id, data, created_at, updated_at) VALUES (?, ?, ?, ?)').run(id, JSON.stringify(data), createdAt, updatedAt);
     } else {
       this.db.prepare('UPDATE shopping_items SET data = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(data), updatedAt, id);
     }
+  }
+
+  /**
+   * Brings items saved before (or imported from a backup) into the same style:
+   * capitalized names, one spelling per unit, tidy amounts. Only rewrites rows
+   * that change; returns how many did.
+   */
+  tidyShopping(): number {
+    return transaction(this.db, () => {
+      let changed = 0;
+      for (const item of this.listShopping()) {
+        const t = tidyShoppingEntry(item);
+        if (t.name === item.name && t.quantity === item.quantity && t.unit === item.unit) continue;
+        this.writeShopping(item, false); // keeps updated_at: this is a format change, not an edit
+        changed++;
+      }
+      return changed;
+    });
   }
 
   /** Adds items using the conservative merge rules in shared/shopping.ts. */
