@@ -144,22 +144,21 @@ describe('tidying shopping entries', () => {
     expect(capitalizeName('olive oil')).toBe('Olive oil');
     expect(capitalizeName('  eggs  ')).toBe('Eggs');
     expect(capitalizeName('LEMONS')).toBe('Lemons');
+    expect(capitalizeName('MILK')).toBe('Milk');
     expect(capitalizeName('BBQ sauce')).toBe('BBQ sauce');
     expect(capitalizeName("trader Joe's bagel seasoning")).toBe("Trader Joe's bagel seasoning");
     expect(capitalizeName('McCormick paprika')).toBe('McCormick paprika');
     expect(capitalizeName('2% milk')).toBe('2% milk');
   });
 
-  it('spells units one way and steps up to a bigger unit when the amount is clean', () => {
+  it('spells units one way but keeps the amount in the unit it was given in', () => {
     expect(tidyAmount(2, 'lbs')).toEqual({ quantity: 2, unit: 'lb' });
     expect(tidyAmount(null, 'Cups')).toEqual({ quantity: null, unit: 'cup' });
-    expect(tidyAmount(24, 'oz')).toEqual({ quantity: 1.5, unit: 'lb' });
-    expect(tidyAmount(17, 'oz')).toEqual({ quantity: 17, unit: 'oz' }); // 1.0625 lb isn't cleaner
-    expect(tidyAmount(6, 'teaspoons')).toEqual({ quantity: 2, unit: 'tbsp' });
-    expect(tidyAmount(8, 'tbsp')).toEqual({ quantity: 0.5, unit: 'cup' });
-    expect(tidyAmount(48, 'tsp')).toEqual({ quantity: 1, unit: 'cup' });
-    expect(tidyAmount(1500, 'grams')).toEqual({ quantity: 1.5, unit: 'kg' });
-    expect(tidyAmount(8, 'qt')).toEqual({ quantity: 2, unit: 'gallon' });
+    expect(tidyAmount(32, 'ounces')).toEqual({ quantity: 32, unit: 'oz' }); // avocado oil stays in oz, not "2 lb"
+    expect(tidyAmount(6, 'teaspoons')).toEqual({ quantity: 6, unit: 'tsp' });
+    expect(tidyAmount(8, 'Tablespoons')).toEqual({ quantity: 8, unit: 'tbsp' });
+    expect(tidyAmount(1500, 'grams')).toEqual({ quantity: 1500, unit: 'g' });
+    expect(tidyAmount(8, 'qt')).toEqual({ quantity: 8, unit: 'quart' });
     expect(tidyAmount(3, 'cloves')).toEqual({ quantity: 3, unit: 'clove' });
     expect(tidyAmount(2, '')).toEqual({ quantity: 2, unit: '' });
   });

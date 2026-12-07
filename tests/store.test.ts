@@ -228,12 +228,12 @@ describe('shopping list', () => {
 });
 
 describe('shopping list style', () => {
-  it('saves every item capitalized with a tidy amount', () => {
-    store.addManualShopping({ name: 'ground beef', quantity: 32, unit: 'ounces', category: '' });
-    expect(store.listShopping()[0]).toMatchObject({ name: 'Ground beef', quantity: 2, unit: 'lb' });
-    const [beef] = store.listShopping();
-    store.updateShoppingItem(beef.id, { ...beef, name: 'LEAN GROUND BEEF', quantity: 1500, unit: 'grams' });
-    expect(store.listShopping()[0]).toMatchObject({ name: 'Lean ground beef', quantity: 1.5, unit: 'kg' });
+  it('saves every item capitalized with one spelling per unit, in the unit it was given', () => {
+    store.addManualShopping({ name: 'avocado oil', quantity: 32, unit: 'ounces', category: '' });
+    expect(store.listShopping()[0]).toMatchObject({ name: 'Avocado oil', quantity: 32, unit: 'oz' });
+    const [oil] = store.listShopping();
+    store.updateShoppingItem(oil.id, { ...oil, name: 'LEAN GROUND BEEF', quantity: 1500, unit: 'grams' });
+    expect(store.listShopping()[0]).toMatchObject({ name: 'Lean ground beef', quantity: 1500, unit: 'g' });
   });
 
   it('tidies items saved before, once, without touching anything else', () => {
@@ -244,7 +244,7 @@ describe('shopping list style', () => {
     db.prepare('INSERT INTO shopping_items (id, data, created_at, updated_at) VALUES (?, ?, ?, ?)').run('b', raw('Eggs', 12, ''), now, now);
     expect(store.tidyShopping()).toBe(1);
     expect(store.listShopping().map((i) => [i.name, i.quantity, i.unit])).toEqual([
-      ['Milk', 1, 'gallon'],
+      ['Milk', 4, 'quart'],
       ['Eggs', 12, ''],
     ]);
     expect(store.tidyShopping()).toBe(0);

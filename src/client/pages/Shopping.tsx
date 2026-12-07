@@ -546,7 +546,7 @@ export function Shopping() {
           </label>
           <p className="muted small no-print">
             Ingredients from recipes and meal plans are added by name only, without amounts, and join an item with the same name already on the list.
-            Amounts you type combine when the units are compatible (“1 cup + 2 tbsp”), and are written in the clearest unit (24 oz → 1 1/2 lb). When you move an item to a store, ingredients from recipes and
+            Amounts you type combine when the units are compatible (“1 cup + 2 tbsp”). When you move an item to a store, ingredients from recipes and
             meal plans go to that store next time.
           </p>
         </>

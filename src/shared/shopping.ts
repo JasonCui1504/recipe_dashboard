@@ -160,44 +160,19 @@ export function mailtoHref(to: string, subject: string, body: string): string {
 export function capitalizeName(name: string): string {
   let s = name.trim().replace(/\s+/g, ' ');
   const letters = s.replace(/[^a-zA-Z]/g, '');
-  if (letters.length > 4 && letters === letters.toUpperCase()) s = s.toLowerCase();
+  if (letters.length >= 4 && letters === letters.toUpperCase()) s = s.toLowerCase(); // "BBQ", "TJ" stay
   // Only when it starts with a letter: "2% milk" stays as it is.
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
-/** Close to a kitchen fraction (eighths) or, for metric, any value. */
-const niceEighths = (n: number) => Math.abs(n * 8 - Math.round(n * 8)) < 0.02;
-
-/** Step up to the next unit once the amount reaches it: 16 oz → 1 lb, 3 tsp → 1 tbsp. */
-/** `min`: smallest amount worth writing in the bigger unit (1/4 cup reads better than 4 tbsp). */
-const STEP_UP: Record<string, { to: string; per: number; min: number; nice: (n: number) => boolean }> = {
-  oz: { to: 'lb', per: 16, min: 1, nice: niceEighths },
-  g: { to: 'kg', per: 1000, min: 1, nice: () => true },
-  ml: { to: 'l', per: 1000, min: 1, nice: () => true },
-  tsp: { to: 'tbsp', per: 3, min: 1, nice: niceEighths },
-  tbsp: { to: 'cup', per: 16, min: 0.25, nice: niceEighths },
-  quart: { to: 'gallon', per: 4, min: 1, nice: niceEighths },
-};
-
 /**
- * One spelling per unit ("lbs", "pounds" → "lb"; "Tablespoons" → "tbsp") and,
- * when the amount reads better in a bigger unit of the same kind, converts it:
- * 24 oz → 1 1/2 lb, 6 tsp → 2 tbsp, 8 tbsp → 1/2 cup, 1500 g → 1.5 kg.
- * Only steps up when the result is a clean amount, never mixes weight and volume.
+ * One spelling per unit ("lbs", "pounds" → "lb"; "Tablespoons" → "tbsp"). The
+ * amount stays in the unit it was given in: 32 oz of avocado oil is bought by
+ * the ounce, not as "2 lb", so nothing is converted to another unit.
  */
 export function tidyAmount(quantity: number | null, unit: string): { quantity: number | null; unit: string } {
-  let u: string = unit.trim() ? (convertibleUnit(unit) ?? normalizeUnit(unit)) : '';
-  if (quantity === null || !(quantity > 0)) return { quantity, unit: u };
-  let q: number = quantity;
-  for (let guard = 0; guard < 4; guard++) {
-    const step = STEP_UP[u];
-    if (!step) break;
-    const next: number = q / step.per;
-    if (next < step.min || !step.nice(next)) break;
-    q = next;
-    u = step.to;
-  }
-  return { quantity: round(q, 3), unit: u };
+  const u = unit.trim() ? (convertibleUnit(unit) ?? normalizeUnit(unit)) : '';
+  return { quantity: quantity === null ? null : round(quantity, 3), unit: u };
 }
 
 /** Applies the house style to a shopping entry's name and amount. */
